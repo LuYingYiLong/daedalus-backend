@@ -209,6 +209,7 @@ import { synchronizeSessionApprovalMode } from "./approval-mode-sync.js";
 import { createGlobalSkillWorkspace, composeSkillCatalogPrompt } from "../skills/runtime.js";
 import type { SkillWorkspace } from "../skills/types.js";
 import { createWorkspaceToolCatalog, filterToolNamesForWorkspace } from "../tools/tool-catalog.js";
+import { getUnavailableWebToolNames } from "../web-search-settings-store.js";
 import { SessionSearchError, sessionSearchService } from "../session-search/service.js";
 import { createManagedWorktree, deleteManagedWorktree, restoreManagedWorktreeWorkspace, WorktreeOperationError } from "../workspace/worktree-manager.js";
 import { readWorktreeSettings } from "../workspace/worktree-settings.js";
@@ -547,9 +548,11 @@ export async function createContextEstimateResult(session: ClientSession, mcpHos
 		hasGodotWorkspaceCapability: hasGodotWorkspaceCapability(session.activeWorkspace),
 		sessionId: session.sessionId
 	});
-	const baseToolDefinitions = allowedToolNames === undefined
+	const unavailableWebTools: ReadonlySet<string> = await getUnavailableWebToolNames();
+	const baseToolDefinitions = (allowedToolNames === undefined
 		? toolCatalog.getDefinitions()
-		: toolCatalog.getDefinitionsForNames(filterToolNamesForWorkspace(allowedToolNames, session.activeWorkspace?.id));
+		: toolCatalog.getDefinitionsForNames(filterToolNamesForWorkspace(allowedToolNames, session.activeWorkspace?.id)))
+		.filter((tool): boolean => tool.type !== "function" || !unavailableWebTools.has(tool.function.name));
 	const toolDefinitions = mode === "agent" || mode === "goal"
 		? [...baseToolDefinitions, ...CONTEXT_CONTROL_TOOL_DEFINITIONS]
 		: baseToolDefinitions;

@@ -188,6 +188,13 @@ export function describeToolEvent(toolName: string, args: Record<string, unknown
 			label: relativePath
 		});
 	}
+	if (toolName === "mcp_web_fetch") {
+		const url: string = (getStringArg(args, "url") ?? "page").slice(0, 200);
+		return createDisplay("web_search", "Web Fetch", "read", "Fetch webpage", `Fetch: ${url}`, {
+			kind: "unknown",
+			label: url
+		});
+	}
 	if (toolName === "mcp_web_search") {
 		const query: string = getStringArg(args, "query") ?? "search";
 		return createDisplay("web_search", "Web Search", "read", "Web search", `Search: ${query.slice(0, 100)}`, {

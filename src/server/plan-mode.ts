@@ -24,6 +24,7 @@ import { runProviderAgentStreaming } from "../providers/provider-agent.js";
 import { ReadOnlyToolApprovalGateway } from "../tools/approval-gateway.js";
 import type { OnToolEvent, ToolEvent } from "../tools/tool-dispatcher.js";
 import { resolveAllowedToolsForChatParams } from "./chat-mode.js";
+import { getUnavailableWebToolNames } from "../web-search-settings-store.js";
 import { createAgentToolEventForwarder } from "./workflow/tool-events.js";
 import { loadCorePrompt, resolvePromptIdForWorkspace } from "../prompts/registry.js";
 import { getClientConnection } from "./client-connections.js";
@@ -576,9 +577,11 @@ async function runPlanAgentDecision(
 	};
 
 	const isFormatRetry: boolean = extraInstruction !== undefined;
+	const unavailableWebTools: ReadonlySet<string> = isFormatRetry ? new Set() : await getUnavailableWebToolNames();
 	const allowedToolNames: readonly string[] = isFormatRetry
 		? []
-		: resolveAllowedToolsForChatParams(plannerParams, undefined, runtime.session.activeWorkspace?.id) ?? [];
+		: (resolveAllowedToolsForChatParams(plannerParams, undefined, runtime.session.activeWorkspace?.id) ?? [])
+			.filter((toolName: string): boolean => !unavailableWebTools.has(toolName));
 	const gateway = new ReadOnlyToolApprovalGateway(runtime.session.approvalGateway, allowedToolNames);
 	const planThreadRequestId: string = runtime.requestId;
 	const operationRequestId: string = runtime.operationRequestId ?? runtime.requestId;

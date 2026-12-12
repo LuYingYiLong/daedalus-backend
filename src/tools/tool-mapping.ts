@@ -52,6 +52,7 @@ export const BUILTIN_TOOL_MAPPINGS: Record<string, ToolMapping> = {
 	"mcp_image_import_to_workspace": { serverId: "image", toolName: "import_to_workspace" },
 	"mcp_image_replace_workspace_asset": { serverId: "image", toolName: "replace_workspace_asset" },
 	"mcp_web_search": { serverId: "web_search", toolName: "search" },
+	"mcp_web_fetch": { serverId: "web_search", toolName: "fetch" },
 	"mcp_workspace_list_files": { serverId: "workspace", toolName: "list_files" },
 	"mcp_workspace_list_source_folders": { serverId: "workspace", toolName: "list_source_folders" },
 	"mcp_workspace_get_source_context": { serverId: "workspace", toolName: "get_source_context" },

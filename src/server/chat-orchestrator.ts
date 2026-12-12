@@ -233,7 +233,7 @@ import { cancelSubagentGraphsForRootRun, createSubagentControl } from "./subagen
 import type { SubagentControlContext } from "../tools/subagent-tools.js";
 import { completeAgentTodoSnapshot } from "../tools/todo-control.js";
 import { consumeHookDeveloperContext, runUserPromptSubmitHooks } from "./hook-lifecycle.js";
-import { getWebSearchSettingsStatus, isWebSearchEnabled, isWebSearchToolAvailable } from "../web-search-settings-store.js";
+import { getUnavailableWebToolNames, getWebSearchSettingsStatus, isWebSearchEnabled } from "../web-search-settings-store.js";
 import { withProviderUsageContext } from "../usage/provider-recorder.js";
 import {
 	beginAgentRun,
@@ -251,7 +251,6 @@ import {
 	type ExecutionDecision
 } from "../workflow/agent-run-state.js";
 
-const WEB_SEARCH_TOOL_NAME: string = "mcp_web_search";
 const GODOT_AUTOLOAD_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
 	"mcp_godot_propose_set_autoload",
 	"mcp_godot_set_autoload",
@@ -319,30 +318,6 @@ function applyChatRequestModelSnapshot(
 
 function isImageGenerationOnlyToolRestriction(toolNames: readonly string[] | undefined): boolean {
 	return toolNames !== undefined && toolNames.length === 1 && toolNames[0] === "mcp_image_generate";
-}
-
-function removeWebSearchToolName(allowedToolNames: readonly string[] | undefined, session: ClientSession): readonly string[] {
-	const toolNames: readonly string[] = allowedToolNames ?? createWorkspaceToolCatalog({
-		workspaceId: session.activeWorkspace?.id,
-		hasGodotWorkspaceCapability: hasGodotWorkspaceCapability(session.activeWorkspace),
-		editorInstanceId: session.editorInstanceId,
-		sessionId: session.sessionId
-	}).getEntries().map((entry): string => entry.id);
-	return toolNames.filter((toolName: string): boolean => toolName !== WEB_SEARCH_TOOL_NAME);
-}
-
-async function resolveSearchAwareToolNames(
-	allowedToolNames: readonly string[] | undefined,
-	session: ClientSession,
-	webSearchEnabled: boolean
-): Promise<readonly string[] | undefined> {
-	if (!webSearchEnabled) {
-		return removeWebSearchToolName(allowedToolNames, session);
-	}
-	if (await isWebSearchToolAvailable()) {
-		return allowedToolNames;
-	}
-	return removeWebSearchToolName(allowedToolNames, session);
 }
 
 async function createWebSearchUnavailableMessage(): Promise<string> {
@@ -2895,8 +2870,8 @@ export async function handleChatRequest(socket: WebSocket, request: ClientReques
 				break;
 			}
 			const webSearchEnabled: boolean = await isWebSearchEnabled();
-			const webSearchAvailable: boolean = webSearchEnabled ? await isWebSearchToolAvailable() : false;
-			if (webSearchEnabled && !webSearchAvailable) {
+			const unavailableWebTools: ReadonlySet<string> = await getUnavailableWebToolNames();
+			if (webSearchEnabled && unavailableWebTools.has("mcp_web_search")) {
 				await finishQueueItemForRun(socket, request.id, session, queueItemId, "failed");
 				sendJson(socket, {
 					type: "response",
@@ -3107,7 +3082,6 @@ export async function handleChatRequest(socket: WebSocket, request: ClientReques
 						? filterToolNamesForWorkspace(allowedToolNames, undefined)
 						: getNoWorkspaceToolNames();
 				}
-				allowedToolNames = await resolveSearchAwareToolNames(allowedToolNames, session, webSearchEnabled);
 				const budgetContextControl = session.sessionId === undefined ? undefined : createSessionContextControl({
 					session,
 					apiKey,
@@ -3165,6 +3139,10 @@ export async function handleChatRequest(socket: WebSocket, request: ClientReques
 					),
 					hookContext: toolHookContext
 				});
+				if (unavailableWebTools.size > 0) {
+					const candidates = allowedToolNames ?? budgetToolCatalog.getEntries().map((entry): string => entry.id);
+					allowedToolNames = candidates.filter((toolName: string): boolean => !unavailableWebTools.has(toolName));
+				}
 				const budgetToolDefinitions = allowedToolNames === undefined
 					? budgetToolCatalog.getDefinitions()
 					: budgetToolCatalog.getDefinitionsForNames(allowedToolNames);

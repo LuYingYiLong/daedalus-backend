@@ -314,6 +314,7 @@ test("workspace runtime filter hides Godot tools without an active workspace", (
 		"mcp_scheduled_task_update",
 		"mcp_scheduled_tasks_list",
 		"mcp_web_search",
+		"mcp_web_fetch",
 		CUSTOM_MCP_TOOLS_SENTINEL,
 		"mcp_custom_context7_get_library_docs_12345678"
 	], undefined).sort();
@@ -338,6 +339,7 @@ test("workspace runtime filter hides Godot tools without an active workspace", (
 		"mcp_skills_load",
 		"mcp_skills_propose_create",
 		"mcp_web_search",
+		"mcp_web_fetch",
 		CUSTOM_MCP_TOOLS_SENTINEL
 	].sort());
 	assert.deepEqual(getNoWorkspaceToolNames().sort(), [
@@ -377,6 +379,7 @@ test("workspace runtime filter hides Godot tools without an active workspace", (
 		"mcp_skills_load",
 		"mcp_skills_propose_create",
 		"mcp_web_search",
+		"mcp_web_fetch",
 		CUSTOM_MCP_TOOLS_SENTINEL
 	].sort());
 	assert.deepEqual(filterToolNamesForWorkspace(getDefaultWorkflowToolNames("write"), undefined).sort(), [

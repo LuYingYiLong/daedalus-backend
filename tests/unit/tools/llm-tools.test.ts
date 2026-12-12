@@ -66,6 +66,12 @@ test("builtin tool definitions expose representative Godot tools", (): void => {
 	assert.ok(names.includes("mcp_terminal_get_job_status"));
 	assert.ok(names.includes("mcp_terminal_cancel_job"));
 	assert.ok(names.includes("mcp_web_search"));
+	assert.ok(names.includes("mcp_web_fetch"));
+});
+
+test("web fetch takes a URL and uses the built-in web adapter mapping", (): void => {
+	assert.deepEqual(Object.keys(getToolProperties("mcp_web_fetch")), ["url"]);
+	assert.deepEqual(resolveToolMapping("mcp_web_fetch"), { serverId: "web_search", toolName: "fetch" });
 });
 
 test("Godot tools expose an explicit source folder for multi-source routing", (): void => {

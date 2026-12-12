@@ -12,7 +12,7 @@ import { parseToolResultSummary } from "../../tools/tool-result-parser.js";
 import { parseExternalMcpMode, isToolAllowedForExternalMcpMode, type ExternalMcpMode } from "../../tools/external-mcp-mode.js";
 import { getApprovalMode } from "../../approval-settings-store.js";
 import { logger } from "../../logger.js";
-import { isWebSearchToolAvailable } from "../../web-search-settings-store.js";
+import { getUnavailableWebToolNames } from "../../web-search-settings-store.js";
 import { getApprovalReasonFromArgs, stripApprovalReasonArg } from "../../tools/approval-reason.js";
 import { hasGodotWorkspaceCapability } from "../../workspace/capabilities.js";
 
@@ -42,10 +42,10 @@ async function getAllowedCatalogEntries(session: ClientSession, mode: ExternalMc
 		hasGodotWorkspaceCapability: hasGodotWorkspaceCapability(session.activeWorkspace),
 		editorInstanceId: session.editorInstanceId
 	});
-	const webSearchAvailable: boolean = await isWebSearchToolAvailable();
+	const unavailableWebTools: ReadonlySet<string> = await getUnavailableWebToolNames();
 	return catalog.getEntries()
 		.filter((entry: ToolCatalogEntry): boolean => entry.id !== "mcp_image_inspect")
-		.filter((entry: ToolCatalogEntry): boolean => entry.id !== "mcp_web_search" || webSearchAvailable)
+		.filter((entry: ToolCatalogEntry): boolean => !unavailableWebTools.has(entry.id))
 		.filter((entry: ToolCatalogEntry): boolean => isToolAllowedForExternalMcpMode(mode, entry.id, entry.policy));
 }
 
@@ -53,7 +53,7 @@ async function findCatalogEntry(session: ClientSession, toolName: string): Promi
 	if (toolName === "mcp_image_inspect") {
 		return undefined;
 	}
-	if (toolName === "mcp_web_search" && !(await isWebSearchToolAvailable())) {
+	if ((toolName === "mcp_web_search" || toolName === "mcp_web_fetch") && (await getUnavailableWebToolNames()).has(toolName)) {
 		return undefined;
 	}
 	const catalog = createWorkspaceToolCatalog({

@@ -116,6 +116,7 @@ const DEFAULT_WORKFLOW_TOOL_NAMES: Record<WorkflowToolGroup, readonly string[]> 
 		"mcp_browser_screenshot",
 		"mcp_skills_load",
 		"mcp_web_search",
+		"mcp_web_fetch",
 		"mcp_image_inspect",
 		"mcp_workspace_list_files",
 		"mcp_workspace_list_source_folders",
@@ -263,7 +264,8 @@ const NO_WORKSPACE_TOOL_NAMES: ReadonlySet<string> = new Set([
 	"mcp_image_generate",
 	"mcp_image_inspect",
 	"mcp_godot_search_documentation",
-	"mcp_web_search"
+	"mcp_web_search",
+	"mcp_web_fetch"
 ]);
 const LEGACY_GODOT_PROCESS_TOOL_NAMES: ReadonlySet<string> = new Set([
 	"mcp_godot_get_runtime_status",

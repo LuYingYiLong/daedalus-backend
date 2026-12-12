@@ -530,6 +530,34 @@ async function executeWebSearchTool(args: Record<string, unknown>, abortSignal?:
 	};
 }
 
+async function executeWebFetchTool(args: Record<string, unknown>, abortSignal?: AbortSignal | undefined): Promise<IdempotentToolExecutionResult> {
+	const { executeWebFetch, parseWebFetchToolArgs } = await import("../providers/web-search.js");
+	const page = await executeWebFetch(parseWebFetchToolArgs(args), abortSignal);
+	const fullContent: string = JSON.stringify({ ...page, summary: "Fetched webpage." });
+	if (fullContent.length <= MAX_TOOL_RESULT_CHARS) {
+		return { content: fullContent, rawContentLength: fullContent.length, truncated: false, reused: false };
+	}
+
+	// Truncate the Markdown field rather than cutting the serialized JSON or losing the source URL.
+	const excerpt = { ...page, title: page.title.slice(0, 512), content: "", truncated: true, summary: "Fetched webpage (content truncated)." };
+	const budget: number = MAX_TOOL_RESULT_CHARS - JSON.stringify(excerpt).length;
+	let lower: number = 0;
+	let upper: number = Math.min(page.content.length, budget);
+	while (lower < upper) {
+		const middle: number = Math.ceil((lower + upper) / 2);
+		if (JSON.stringify(page.content.slice(0, middle)).length - 2 <= budget) {
+			lower = middle;
+		} else {
+			upper = middle - 1;
+		}
+	}
+	// Avoid splitting a surrogate pair at the excerpt boundary.
+	const nextCodeUnit: number = page.content.charCodeAt(lower);
+	if (lower > 0 && nextCodeUnit >= 0xdc00 && nextCodeUnit <= 0xdfff) lower -= 1;
+	excerpt.content = page.content.slice(0, lower);
+	return { content: JSON.stringify(excerpt), rawContentLength: fullContent.length, truncated: true, reused: false };
+}
+
 async function executeImageInspectTool(
 	args: Record<string, unknown>,
 	workspaceId?: string | undefined,
@@ -608,6 +636,9 @@ export async function executeLlmToolWithIdempotency(
 	}
 	if (llmToolName === "mcp_web_search") {
 		return executeWebSearchTool(args, abortSignal);
+	}
+	if (llmToolName === "mcp_web_fetch") {
+		return executeWebFetchTool(args, abortSignal);
 	}
 
 	const identity: ToolExecutionIdentity | undefined = getLlmToolExecutionIdentity(llmToolName, args, getMcpExecutionScope(mcpHost, workspaceId), workspaceId);

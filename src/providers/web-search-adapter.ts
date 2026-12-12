@@ -24,6 +24,19 @@ export type WebSearchResult = {
 	results: WebSearchResultItem[];
 };
 
+export type WebFetchToolArgs = {
+	url: string;
+};
+
+export type WebFetchResult = {
+	ok: true;
+	type: "web_fetch";
+	provider: ProviderId;
+	url: string;
+	title: string;
+	content: string;
+};
+
 export type WebSearchProviderOptions = {
 	maxKeywords?: {
 		min: number;
@@ -50,6 +63,11 @@ export type WebSearchProviderAdapter = {
 		input: WebSearchToolArgs,
 		abortSignal?: AbortSignal | undefined
 	) => Promise<WebSearchResult>;
+	executeFetch?: (
+		config: WebSearchExecutionConfig,
+		input: WebFetchToolArgs,
+		abortSignal?: AbortSignal | undefined
+	) => Promise<WebFetchResult>;
 };
 
 const ADAPTERS: Map<ProviderId, WebSearchProviderAdapter> = new Map();

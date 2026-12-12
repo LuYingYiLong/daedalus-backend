@@ -5,8 +5,13 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { installReadOnlySecretStore, resetSecretStoreDriver } from "../../helpers/secret-store.js";
+import { installMemorySecretStore, installReadOnlySecretStore, resetSecretStoreDriver } from "../../helpers/secret-store.js";
 import { saveProviderConfig } from "../../../src/providers/provider-config-store.js";
+import { executeWebFetch, parseWebFetchToolArgs } from "../../../src/providers/web-search.js";
+import type { McpHost } from "../../../src/mcp/mcp-host.js";
+import { MAX_TOOL_RESULT_CHARS } from "../../../src/tools/llm-tool-budget.js";
+import { executeLlmToolWithIdempotency } from "../../../src/tools/tool-idempotency.js";
+import { getUnavailableWebToolNames, updateWebSearchSettings } from "../../../src/web-search-settings-store.js";
 
 type RecordedRequest = {
 	url: string;
@@ -26,6 +31,7 @@ async function withTempAppData(run: () => Promise<void>): Promise<void> {
 	const previousUserProfile: string | undefined = process.env.USERPROFILE;
 	const appDataDir: string = await mkdtemp(join(tmpdir(), "daedalus-deepseek-provider-"));
 	process.env.USERPROFILE = appDataDir;
+	installMemorySecretStore();
 	try {
 		await run();
 	} finally {
@@ -203,5 +209,146 @@ test("DeepSeek web search clamps query and ori_question and omits a missing reas
 			server.close();
 			await once(server, "close");
 		}
+	});
+});
+
+
+test("DeepSeek web fetch validates the URL without altering the target", (): void => {
+	const url = "https://example.com/article?source=%2Fnews#section";
+	assert.deepEqual(parseWebFetchToolArgs({ url: ` ${url} ` }), { url });
+	const maxUrl = "http://example.com/".padEnd(8192, "a");
+	assert.deepEqual(parseWebFetchToolArgs({ url: maxUrl }), { url: maxUrl });
+	for (const invalid of [undefined, 123, "", "/article", "file:///a", "https://", "https:///article", "https://user:pass@example.com/", "https://@example.com/", `${maxUrl}a`]) {
+		assert.throws(() => parseWebFetchToolArgs({ url: invalid }), /Web fetch requires/);
+	}
+});
+
+test("DeepSeek web fetch reuses search settings and retries /v1/tools/fetch without duplicating /v1", async (): Promise<void> => {
+	await withTempAppData(async (): Promise<void> => {
+		const url = "https://example.com/article?ref=search";
+		const markdown = "# Example article\n\n网页正文。\n\n```text\n  literal whitespace\n```\n";
+		const requests: (RecordedRequest & { method: string | undefined })[] = [];
+		const server: Server = createServer(async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+			requests.push({ method: request.method, url: request.url ?? "", authorization: request.headers.authorization, body: await readRequestBody(request) });
+			if (requests.length === 1) {
+				response.writeHead(504, { "Content-Type": "application/json", "Retry-After": "0" });
+				response.end(JSON.stringify({ error: { message: "downstream timeout" } }));
+				return;
+			}
+			response.writeHead(200, { "Content-Type": "application/json" });
+			response.end(JSON.stringify({ title: "", content: markdown }));
+		});
+		const baseUrl: string = await listenOnRandomPort(server);
+		try {
+			await configureDeepSeekWebSearch(`${baseUrl}/v1/`, 3);
+			assert.equal((await getUnavailableWebToolNames()).size, 0);
+			const result = await executeLlmToolWithIdempotency({} as McpHost, "mcp_web_fetch", { url });
+			const expectedRequest = { method: "POST", url: "/v1/tools/fetch", authorization: "Bearer deepseek-test-key", body: { url } };
+			assert.deepEqual(requests, [expectedRequest, expectedRequest]);
+			assert.equal(result.truncated, false);
+			assert.deepEqual(JSON.parse(result.content), {
+				ok: true, type: "web_fetch", provider: "deepseek", url, title: "", content: markdown, summary: "Fetched webpage."
+			});
+		} finally {
+			server.close();
+			await once(server, "close");
+		}
+	});
+});
+
+test("DeepSeek web fetch keeps source metadata and valid JSON when Markdown exceeds the tool budget", async (): Promise<void> => {
+	await withTempAppData(async (): Promise<void> => {
+		const url = "https://example.com/long-article";
+		const markdown = "段落𠮷\n\t\"引用\"\n".repeat(3000);
+		const server: Server = createServer((_request: IncomingMessage, response: ServerResponse): void => {
+			response.writeHead(200, { "Content-Type": "application/json" });
+			response.end(JSON.stringify({ title: "Long article", content: markdown }));
+		});
+		const baseUrl: string = await listenOnRandomPort(server);
+		try {
+			await configureDeepSeekWebSearch(baseUrl, 5);
+			const result = await executeLlmToolWithIdempotency({} as McpHost, "mcp_web_fetch", { url });
+			const page = JSON.parse(result.content) as { title: string; url: string; content: string; truncated: boolean };
+			assert.equal(result.truncated, true);
+			assert.ok(result.rawContentLength > MAX_TOOL_RESULT_CHARS);
+			assert.ok(result.content.length <= MAX_TOOL_RESULT_CHARS);
+			assert.equal(page.truncated, true);
+			assert.equal(page.url, url);
+			assert.equal(page.title, "Long article");
+			assert.ok(page.content.length > 0 && markdown.startsWith(page.content) && page.content.isWellFormed());
+		} finally {
+			server.close();
+			await once(server, "close");
+		}
+	});
+});
+
+test("DeepSeek web fetch surfaces a terminal provider error and rejects an invalid success response", async (): Promise<void> => {
+	await withTempAppData(async (): Promise<void> => {
+		let attempts = 0;
+		const server: Server = createServer((_request: IncomingMessage, response: ServerResponse): void => {
+			attempts += 1;
+			if (attempts === 1) {
+				response.writeHead(404, { "Content-Type": "application/json" });
+				response.end(JSON.stringify({ error: { message: "No usable page content" } }));
+				return;
+			}
+			response.writeHead(200, { "Content-Type": "application/json" });
+			response.end(JSON.stringify({ title: "Example", content: null }));
+		});
+		const baseUrl: string = await listenOnRandomPort(server);
+		try {
+			await configureDeepSeekWebSearch(baseUrl, 5);
+			const target = { url: "https://example.com/unavailable" };
+			await assert.rejects(executeWebFetch(target), /Web fetch request failed: No usable page content/);
+			assert.equal(attempts, 1);
+			await assert.rejects(executeWebFetch(target), /does not contain a valid page title and Markdown content/);
+			assert.equal(attempts, 2);
+		} finally {
+			server.close();
+			await once(server, "close");
+		}
+	});
+});
+
+test("DeepSeek web fetch propagates cancellation to an in-flight request", async (): Promise<void> => {
+	await withTempAppData(async (): Promise<void> => {
+		const server: Server = createServer();
+		const baseUrl: string = await listenOnRandomPort(server);
+		const controller = new AbortController();
+		try {
+			await configureDeepSeekWebSearch(baseUrl, 5);
+			const requested = once(server, "request");
+			const pending = executeWebFetch({ url: "https://example.com/slow" }, controller.signal);
+			const rejected = assert.rejects(pending, /fetch cancelled/);
+			await Promise.race([requested, pending]);
+			controller.abort(new Error("fetch cancelled"));
+			await rejected;
+		} finally {
+			controller.abort();
+			server.close();
+			server.closeAllConnections();
+			await once(server, "close");
+		}
+	});
+});
+
+test("web fetch is unavailable when search is disabled, unconfigured or using a search-only provider", async (): Promise<void> => {
+	await withTempAppData(async (): Promise<void> => {
+		const target = { url: "https://example.com/article" };
+		assert.deepEqual([...await getUnavailableWebToolNames()], ["mcp_web_search", "mcp_web_fetch"]);
+		await assert.rejects(executeWebFetch(target), /Web fetch is not enabled/);
+
+		await updateWebSearchSettings({ enabled: true, provider: "deepseek", model: "deepseek-flash" });
+		assert.deepEqual([...await getUnavailableWebToolNames()], ["mcp_web_search", "mcp_web_fetch"]);
+		await assert.rejects(executeWebFetch(target), /missing an API key/);
+
+		installReadOnlySecretStore(async (_service: string, account: string): Promise<string | null> => {
+			return account === "provider:zhipu:api_key" ? "zhipu-test-key" : null;
+		});
+		await saveProviderConfig({ provider: "zhipu", apiKey: "zhipu-test-key", model: "glm-5.2" });
+		await updateWebSearchSettings({ provider: "zhipu", model: "glm-5.2" });
+		assert.deepEqual([...await getUnavailableWebToolNames()], ["mcp_web_fetch"]);
+		await assert.rejects(executeWebFetch(target), /does not support Daedalus web fetch: zhipu/);
 	});
 });

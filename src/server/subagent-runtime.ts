@@ -16,6 +16,7 @@ import type { PendingAiContinuation } from "../session/pending-continuation.js";
 import type { ActionReviewContext, ActionReviewContextSnapshot, ActionReviewMessage } from "../tools/command-review.js";
 import { ReadOnlyToolApprovalGateway, type ApprovalGateway } from "../tools/approval-gateway.js";
 import { createWorkspaceToolCatalog } from "../tools/tool-catalog.js";
+import { getUnavailableWebToolNames } from "../web-search-settings-store.js";
 import { getToolPolicy, type ToolRisk } from "../tools/tool-policy.js";
 import {
 	SUBAGENT_CANCEL_TOOL_NAME,
@@ -625,7 +626,9 @@ async function executeNode(
 	});
 	const agentLoopState = createAgentLoopState();
 	updateAgentRun(binding.socket, binding.session, node.runId, "executing", { agentLoopState });
-	const allowedToolNames: string[] = resolveNodeToolNames(node, workspace, binding.session, binding.socket);
+	const unavailableWebTools: ReadonlySet<string> = await getUnavailableWebToolNames();
+	const allowedToolNames: string[] = resolveNodeToolNames(node, workspace, binding.session, binding.socket)
+		.filter((toolName: string): boolean => !unavailableWebTools.has(toolName));
 	const options = createProviderChatOptions(binding.session, apiKey);
 	const params: AiChatParams = {
 		message: node.objective,

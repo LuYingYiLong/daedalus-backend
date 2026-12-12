@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { resolveProviderBaseUrl } from "./provider-base-url.js";
 import {
 	registerWebSearchProviderAdapter,
+	type WebFetchResult,
+	type WebFetchToolArgs,
 	type WebSearchExecutionConfig,
 	type WebSearchProviderAdapter,
 	type WebSearchResult,
@@ -15,7 +17,6 @@ const MAX_RETRIES: number = 2;
 const MIMO_MAX_KEYWORDS_MIN: number = 1;
 const MIMO_MAX_KEYWORDS_MAX: number = 3;
 const MIMO_MAX_LIMIT: number = 50;
-const DEEPSEEK_SEARCH_PATH: string = "/v1/tools/search";
 const DEEPSEEK_COUNT_MIN: number = 1;
 const DEEPSEEK_COUNT_MAX: number = 50;
 const DEEPSEEK_API_VERSION_SUFFIX: string = "/v1";
@@ -62,10 +63,10 @@ function clampUnicodeText(value: string, maxChars: number): string {
 	return characters.length <= maxChars ? value : characters.slice(0, maxChars).join("");
 }
 
-function createAbortSignalHandle(parentSignal?: AbortSignal | undefined): AbortSignalHandle {
+function createAbortSignalHandle(parentSignal?: AbortSignal | undefined, operation: string = "Web search"): AbortSignalHandle {
 	const controller = new AbortController();
 	const timer: ReturnType<typeof setTimeout> = setTimeout((): void => {
-		controller.abort(new Error("Web search request timed out."));
+		controller.abort(new Error(`${operation} request timed out.`));
 	}, WEB_SEARCH_TIMEOUT_MS);
 	const abortFromParent = (): void => controller.abort(parentSignal?.reason);
 
@@ -313,13 +314,12 @@ async function executeMimoWebSearch(
 	}
 }
 
-// 本文件端点固定在/v1/tools/search
-function resolveDeepSeekSearchUrl(baseUrl?: string | undefined): string {
+function resolveDeepSeekToolUrl(tool: "search" | "fetch", baseUrl?: string | undefined): string {
 	const resolved: string = resolveProviderBaseUrl("deepseek", baseUrl);
 	const root: string = resolved.endsWith(DEEPSEEK_API_VERSION_SUFFIX)
 		? resolved.slice(0, -DEEPSEEK_API_VERSION_SUFFIX.length)
 		: resolved;
-	return `${root}${DEEPSEEK_SEARCH_PATH}`;
+	return `${root}/v1/tools/${tool}`;
 }
 
 // DeepSeek 用 date 表示发布时间，不在 parseSearchResultItem 认得的键里。
@@ -350,7 +350,7 @@ async function executeDeepSeekWebSearch(
 		if (oriQuestion !== undefined) {
 			requestBody.ori_question = oriQuestion;
 		}
-		const response: Response = await fetchWithRetry(resolveDeepSeekSearchUrl(config.baseUrl), {
+		const response: Response = await fetchWithRetry(resolveDeepSeekToolUrl("search", config.baseUrl), {
 			method: "POST",
 			headers: {
 				"Authorization": `Bearer ${config.apiKey}`,
@@ -383,6 +383,41 @@ async function executeDeepSeekWebSearch(
 	}
 }
 
+async function executeDeepSeekWebFetch(
+	config: WebSearchExecutionConfig,
+	input: WebFetchToolArgs,
+	abortSignal?: AbortSignal | undefined
+): Promise<WebFetchResult> {
+	const signalHandle: AbortSignalHandle = createAbortSignalHandle(abortSignal, "Web fetch");
+	try {
+		const response: Response = await fetchWithRetry(resolveDeepSeekToolUrl("fetch", config.baseUrl), {
+			method: "POST",
+			headers: {
+				"Authorization": `Bearer ${config.apiKey}`,
+				"Content-Type": "application/json"
+			},
+			body: JSON.stringify({ url: input.url })
+		}, signalHandle.signal, DEEPSEEK_RETRYABLE_STATUS_CODES);
+		if (!response.ok) {
+			throw new Error(`Web fetch request failed: ${await parseErrorMessage(response)}`);
+		}
+		const body: unknown = await response.json() as unknown;
+		if (!isRecord(body) || typeof body.title !== "string" || typeof body.content !== "string" || body.content.trim() === "") {
+			throw new Error("Web fetch response does not contain a valid page title and Markdown content.");
+		}
+		return {
+			ok: true,
+			type: "web_fetch",
+			provider: config.provider,
+			url: input.url,
+			title: body.title,
+			content: body.content
+		};
+	} finally {
+		signalHandle.dispose();
+	}
+}
+
 const zhipuAdapter: WebSearchProviderAdapter = {
 	provider: "zhipu",
 	execute: executeZhipuWebSearch
@@ -403,7 +438,8 @@ const mimoAdapter: WebSearchProviderAdapter = {
 
 const deepseekAdapter: WebSearchProviderAdapter = {
 	provider: "deepseek",
-	execute: executeDeepSeekWebSearch
+	execute: executeDeepSeekWebSearch,
+	executeFetch: executeDeepSeekWebFetch
 };
 
 registerWebSearchProviderAdapter(zhipuAdapter);

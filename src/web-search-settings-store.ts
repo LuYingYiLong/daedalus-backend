@@ -273,10 +273,22 @@ export async function isWebSearchEnabled(): Promise<boolean> {
 	return (await getWebSearchSettings()).enabled;
 }
 
-export async function isWebSearchToolAvailable(): Promise<boolean> {
+export async function getUnavailableWebToolNames(): Promise<ReadonlySet<string>> {
+	const unavailable = new Set(["mcp_web_search", "mcp_web_fetch"]);
 	try {
-		return (await resolveWebSearchRuntimeConfig()) !== null;
+		const config = await resolveWebSearchRuntimeConfig();
+		if (config !== null) {
+			unavailable.delete("mcp_web_search");
+			if (getWebSearchProviderAdapter(config.provider)?.executeFetch !== undefined) {
+				unavailable.delete("mcp_web_fetch");
+			}
+		}
 	} catch {
-		return false;
+		// Hide the web tools if settings or credentials cannot be read.
 	}
+	return unavailable;
+}
+
+export async function isWebSearchToolAvailable(): Promise<boolean> {
+	return !(await getUnavailableWebToolNames()).has("mcp_web_search");
 }

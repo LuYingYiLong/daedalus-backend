@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- Added the read-only `mcp_web_fetch` tool for fetching Markdown from a known webpage URL. It reuses the configured DeepSeek API key and is available when DeepSeek is selected and enabled in Search settings.
+
 ### Fixed
 - Added stable conversation routing headers and a Daedalus user agent for OpenCode Go requests
 

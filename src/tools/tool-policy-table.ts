@@ -46,6 +46,7 @@ export const TOOL_POLICIES: Record<string, ToolPolicy> = {
 	"mcp_image_import_to_workspace": { risk: "write" },
 	"mcp_image_replace_workspace_asset": { risk: "destructive" },
 	"mcp_web_search": { risk: "read" },
+	"mcp_web_fetch": { risk: "read" },
 	"mcp_workspace_list_files": { risk: "read" },
 	"mcp_workspace_list_source_folders": { risk: "read" },
 	"mcp_workspace_get_source_context": { risk: "read" },

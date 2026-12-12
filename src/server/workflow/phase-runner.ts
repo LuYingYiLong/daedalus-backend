@@ -21,7 +21,7 @@ import type { WorkflowPhaseRunResult, WorkflowPhaseToolStats } from "./shared-ty
 import { isEmptyProviderResponseError } from "./provider-errors.js";
 import { createSceneViewToolResultEnricher } from "./scene-view-enricher.js";
 import { filterToolNamesForWorkspace } from "../../tools/tool-catalog.js";
-import { isWebSearchToolAvailable } from "../../web-search-settings-store.js";
+import { getUnavailableWebToolNames } from "../../web-search-settings-store.js";
 import { withProviderUsageContext } from "../../usage/provider-recorder.js";
 import { awaitWithAbort, throwIfAborted } from "../request-lifecycle.js";
 import { getClientConnection } from "../client-connections.js";
@@ -33,7 +33,6 @@ import { getStudioGodotRuntimeControl } from "../studio-godot-runtime.js";
 
 const SCENE_VIEW_CAPTURE_TOOL: string = "mcp_godot_editor_capture_scene_view";
 const SKILL_LOAD_TOOL: string = "mcp_skills_load";
-const WEB_SEARCH_TOOL: string = "mcp_web_search";
 
 export function createRuntimeWorkflowPhase(phase: WorkflowPhase, mcpHost: McpHost, session?: ClientSession | undefined): WorkflowPhase {
 	const workspaceId: string | undefined = session?.activeWorkspace?.id;
@@ -55,12 +54,13 @@ export function createRuntimeWorkflowPhase(phase: WorkflowPhase, mcpHost: McpHos
 
 async function createSearchAwareRuntimeWorkflowPhase(phase: WorkflowPhase, mcpHost: McpHost, session?: ClientSession | undefined): Promise<WorkflowPhase> {
 	const runtimePhase: WorkflowPhase = createRuntimeWorkflowPhase(phase, mcpHost, session);
-	if (await isWebSearchToolAvailable()) {
+	const unavailableWebTools: ReadonlySet<string> = await getUnavailableWebToolNames();
+	if (unavailableWebTools.size === 0) {
 		return runtimePhase;
 	}
 	return {
 		...runtimePhase,
-		allowedTools: runtimePhase.allowedTools.filter((toolName: string): boolean => toolName !== WEB_SEARCH_TOOL)
+		allowedTools: runtimePhase.allowedTools.filter((toolName: string): boolean => !unavailableWebTools.has(toolName))
 	};
 }
 

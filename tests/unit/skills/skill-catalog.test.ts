@@ -50,10 +50,13 @@ async function createZip(sourceDirectory: string, zipPath: string): Promise<void
 	if (process.platform === "win32") {
 		await runCommand("powershell.exe", [
 			"-NoProfile",
-			"-ExecutionPolicy",
-			"Bypass",
+			"-NonInteractive",
 			"-Command",
-			`Compress-Archive -Path ${quotePowerShellString(join(sourceDirectory, "*"))} -DestinationPath ${quotePowerShellString(zipPath)} -Force`
+			[
+				"$ErrorActionPreference = 'Stop'",
+				"Add-Type -AssemblyName System.IO.Compression.FileSystem",
+				`[System.IO.Compression.ZipFile]::CreateFromDirectory(${quotePowerShellString(sourceDirectory)}, ${quotePowerShellString(zipPath)})`
+			].join("; ")
 		]);
 		return;
 	}
@@ -146,7 +149,7 @@ test("skill install imports folders and zipped single-root skills", async (): Pr
 	const nestedSkillDir: string = join(zipRoot, "zip-skill");
 	await mkdir(nestedSkillDir, { recursive: true });
 	await writeFile(join(nestedSkillDir, "SKILL.md"), skillDocument("Zip Skill", "Installed from zip."), "utf8");
-	const zipPath: string = join(await mkdtemp(join(tmpdir(), "daedalus-skill-zip-")), "archive.zip");
+	const zipPath: string = join(await mkdtemp(join(tmpdir(), "daedalus-skill zip's-")), "archive.zip");
 	await createZip(zipRoot, zipPath);
 	const zipRef: string = await installSkillFromPath(workspace, "project", "zip", zipPath);
 	assert.equal(zipRef, "project:zip-skill");
@@ -155,6 +158,22 @@ test("skill install imports folders and zipped single-root skills", async (): Pr
 	const invalidDir: string = join(await mkdtemp(join(tmpdir(), "daedalus-skill-invalid-")), "missing-skill");
 	await mkdir(invalidDir, { recursive: true });
 	await assert.rejects(installSkillFromPath(workspace, "personal", "folder", invalidDir), /SKILL\.md/);
+});
+
+test("skill ZIP install supports a root SKILL.md and reports corrupt archives as extraction errors", async (): Promise<void> => {
+	const projectRoot: string = await mkdtemp(join(tmpdir(), "daedalus-skills-zip-install-"));
+	const workspace = { id: "zip-install-workspace", rootPath: projectRoot };
+	const zipRoot: string = await mkdtemp(join(tmpdir(), "daedalus-skill-zip-root-"));
+	await writeFile(join(zipRoot, "SKILL.md"), skillDocument("Flat Skill", "Installed from a root SKILL.md."), "utf8");
+	const zipPath: string = join(projectRoot, "flat-skill.zip");
+	await createZip(zipRoot, zipPath);
+	const ref: string = await installSkillFromPath(workspace, "project", "zip", zipPath);
+	assert.equal(ref, "project:flat-skill");
+	assert.equal((await resolveCatalogSkill(workspace, ref, true)).name, "Flat Skill");
+
+	const invalidZip: string = join(projectRoot, "corrupt-skill.zip");
+	await writeFile(invalidZip, "not a ZIP archive", "utf8");
+	await assert.rejects(installSkillFromPath(workspace, "project", "zip", invalidZip), /Failed to extract skill ZIP:/);
 });
 
 test("skill install is registered in schema and dispatcher", (): void => {

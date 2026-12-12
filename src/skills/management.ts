@@ -117,17 +117,23 @@ async function extractZip(zipPath: string, destination: string): Promise<void> {
 	if (sourceStats.isSymbolicLink() || !sourceStats.isFile()) {
 		throw new Error("Skill ZIP source must be a regular file.");
 	}
+	// Use the system .NET ZIP API so an inherited PSModulePath cannot load an incompatible Archive module.
 	const result = process.platform === "win32"
 		? await runCommand("powershell.exe", [
 			"-NoProfile",
-			"-ExecutionPolicy",
-			"Bypass",
+			"-NonInteractive",
 			"-Command",
-			`Expand-Archive -LiteralPath '${zipPath.replaceAll("'", "''")}' -DestinationPath '${destination.replaceAll("'", "''")}' -Force`
+			[
+				"$ErrorActionPreference = 'Stop'",
+				"[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)",
+				"Add-Type -AssemblyName System.IO.Compression.FileSystem",
+				`[System.IO.Compression.ZipFile]::ExtractToDirectory('${zipPath.replaceAll("'", "''")}', '${destination.replaceAll("'", "''")}')`
+			].join("; ")
 		], 60000)
 		: await runCommand("unzip", ["-q", zipPath, "-d", destination], 60000);
 	if (result.exitCode !== 0) {
-		throw new Error((result.stderr.trim() || result.stdout.trim() || "Failed to extract skill ZIP.").slice(0, 2000));
+		const detail: string = (result.stderr.trim() || result.stdout.trim()).slice(0, 2000);
+		throw new Error(detail === "" ? "Failed to extract skill ZIP." : `Failed to extract skill ZIP: ${detail}`);
 	}
 }
 

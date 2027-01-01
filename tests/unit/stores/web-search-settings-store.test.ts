@@ -37,7 +37,7 @@ test("web search settings expose supported catalog models", async (): Promise<vo
 		assert.equal(status.maxKeywords, 1);
 		assert.equal(status.available, false);
 		assert.equal(status.configured, false);
-		assert.equal(status.models.length, 5);
+		assert.equal(status.models.length, 6);
 		assert.equal(status.models[0]?.provider, "zhipu");
 		assert.equal(status.models[0]?.model, "glm-5.2");
 		assert.deepEqual(status.models
@@ -183,5 +183,34 @@ test("web search settings reject unsupported providers and models", async (): Pr
 			},
 			/Model does not support Daedalus web search/u
 		);
+	});
+});
+
+test("Parallel selection persists independently of chat credentials and does not enable fetch", async () => {
+	await withTempAppData(async () => {
+		const accounts: string[] = [];
+		installReadOnlySecretStore(async (_, account) => {
+			accounts.push(account);
+			return null;
+		});
+		const store = await import("../../../src/web-search-settings-store.js");
+		const selected = await store.updateWebSearchSettings({ provider: "parallel", model: "web_search" });
+		assert.equal(selected.enabled, false);
+		assert.equal(selected.configured, true);
+		assert.equal(selected.apiKeyMasked, null);
+		assert.equal(selected.available, false);
+		assert.equal(await store.resolveWebSearchRuntimeConfig(), null);
+		await assert.rejects(store.updateWebSearchSettings({ model: "other" }), /does not support/u);
+		await store.updateWebSearchSettings({ enabled: true });
+		const reopened = await import(`../../../src/web-search-settings-store.js?case=${Date.now()}`);
+		const saved = await reopened.getWebSearchSettingsStatus();
+		assert.equal(saved.available, true);
+		assert.equal(saved.model, "web_search");
+		assert.equal(saved.provider, "parallel");
+		assert.deepEqual([...await reopened.getUnavailableWebToolNames()], ["mcp_web_fetch"]);
+		assert.equal(accounts.some(account => account.includes("parallel")), false);
+		assert.equal(store.normalizeWebSearchSettings({ ...saved, model: "other" }).enabled, false);
+		assert.equal((await store.updateWebSearchSettings({ provider: "mimo" })).available, false);
+		assert.equal(await store.resolveWebSearchRuntimeConfig(), null);
 	});
 });

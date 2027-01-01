@@ -51,12 +51,19 @@ export type WebSearchExecutionConfig = {
 	model: string;
 	maxResults: number;
 	maxKeywords: number;
-	apiKey: string;
+	apiKey: string | undefined;
 	baseUrl?: string | undefined;
 };
 
 export type WebSearchProviderAdapter = {
 	provider: ProviderId;
+	// Search-only services can supply a picker entry outside the chat model catalog.
+	keylessModel?: {
+		providerDisplayName: string;
+		model: string;
+		modelDisplayName: string;
+		baseUrl: string;
+	};
 	options?: WebSearchProviderOptions | undefined;
 	execute: (
 		config: WebSearchExecutionConfig,

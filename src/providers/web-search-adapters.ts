@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { parallelAdapter } from "./parallel-web-search.js";
 import { resolveProviderBaseUrl } from "./provider-base-url.js";
 import {
 	registerWebSearchProviderAdapter,
@@ -445,3 +446,4 @@ const deepseekAdapter: WebSearchProviderAdapter = {
 registerWebSearchProviderAdapter(zhipuAdapter);
 registerWebSearchProviderAdapter(mimoAdapter);
 registerWebSearchProviderAdapter(deepseekAdapter);
+registerWebSearchProviderAdapter(parallelAdapter);

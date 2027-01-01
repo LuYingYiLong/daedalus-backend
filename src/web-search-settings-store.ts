@@ -96,7 +96,11 @@ export function isProviderNativeWebSearchProvider(provider: ProviderId): boolean
 }
 
 export function isProviderNativeWebSearchModel(provider: ProviderId, model: string): boolean {
-	if (!isProviderNativeWebSearchProvider(provider)) {
+	const adapter = getWebSearchProviderAdapter(provider);
+	if (adapter?.keylessModel !== undefined) {
+		return adapter.keylessModel.model === model;
+	}
+	if (adapter === undefined) {
 		return false;
 	}
 	const catalogModel: ProviderModelInfo | undefined = mergeProviderModelsWithCatalog(provider, [])
@@ -105,13 +109,15 @@ export function isProviderNativeWebSearchModel(provider: ProviderId, model: stri
 }
 
 function getDefaultSearchModel(provider: ProviderId): string {
+	const keyless = getWebSearchProviderAdapter(provider)?.keylessModel;
+	if (keyless !== undefined) return keyless.model;
 	const model: ProviderModelInfo | undefined = mergeProviderModelsWithCatalog(provider, [])
 		.find((item: ProviderModelInfo): boolean => item.capabilities.webSearch === true);
 	return model?.id ?? (provider === FALLBACK_PROVIDER ? FALLBACK_MODEL : DEFAULT_WEB_SEARCH_SETTINGS.model);
 }
 
 function normalizeSearchProvider(value: unknown): ProviderId {
-	if (isProviderId(value) && isProviderNativeWebSearchProvider(value)) {
+	if (typeof value === "string" && isProviderNativeWebSearchProvider(value)) {
 		return value;
 	}
 	return DEFAULT_WEB_SEARCH_SETTINGS.provider;
@@ -140,6 +146,11 @@ export function normalizeWebSearchSettings(value: unknown): WebSearchSettings {
 	const requestedModel: string | undefined = typeof value.model === "string" && value.model.trim().length > 0
 		? value.model.trim()
 		: undefined;
+	// A damaged selection must not silently opt in to a hosted keyless service.
+	if (getWebSearchProviderAdapter(provider)?.keylessModel !== undefined
+		&& (value.schemaVersion !== 2 || requestedModel !== getDefaultSearchModel(provider))) {
+		return { ...DEFAULT_WEB_SEARCH_SETTINGS };
+	}
 	const model: string = requestedModel !== undefined && isProviderNativeWebSearchModel(provider, requestedModel)
 		? requestedModel
 		: getDefaultSearchModel(provider);
@@ -176,7 +187,7 @@ function validateSettings(settings: WebSearchSettings): void {
 export async function updateWebSearchSettings(patch: WebSearchSettingsPatch): Promise<WebSearchSettingsStatus> {
 	const current: WebSearchSettings = await getWebSearchSettings();
 	const provider: ProviderId = patch.provider ?? current.provider;
-	if (!isProviderId(provider)) {
+	if (!isProviderId(provider) && getWebSearchProviderAdapter(provider)?.keylessModel === undefined) {
 		throw new Error(`Unknown provider: ${String(provider)}`);
 	}
 	if (!isProviderNativeWebSearchProvider(provider)) {
@@ -207,9 +218,22 @@ export async function getWebSearchSettingsStatus(): Promise<WebSearchSettingsSta
 	let apiKeyMasked: string | null = null;
 
 	for (const provider of getRegisteredWebSearchProviders()) {
+		const adapter = getWebSearchProviderAdapter(provider);
+		if (adapter?.keylessModel !== undefined) {
+			models.push({
+				provider,
+				...adapter.keylessModel,
+				configured: true,
+				apiKeyMasked: null,
+				contextWindowTokens: 0,
+				maxOutputTokens: 0
+			});
+			if (provider === settings.provider) configured = true;
+			continue;
+		}
 		const config = await loadProviderConfigWithSecret(provider);
 		const providerConfigured: boolean = config?.apiKey !== undefined;
-		const searchOptions: WebSearchProviderOptions | undefined = getWebSearchProviderAdapter(provider)?.options;
+		const searchOptions: WebSearchProviderOptions | undefined = adapter?.options;
 		for (const model of mergeProviderModelsWithCatalog(provider, [])) {
 			if (model.capabilities.webSearch !== true) {
 				continue;
@@ -254,8 +278,9 @@ export async function resolveWebSearchRuntimeConfig(): Promise<WebSearchRuntimeC
 		return null;
 	}
 
-	const config = await loadProviderConfigWithSecret(settings.provider);
-	if (config?.apiKey === undefined || config.apiKey.length === 0) {
+	const keyless = getWebSearchProviderAdapter(settings.provider)?.keylessModel;
+	const config = keyless === undefined ? await loadProviderConfigWithSecret(settings.provider) : undefined;
+	if (keyless === undefined && !config?.apiKey) {
 		return null;
 	}
 
@@ -264,8 +289,8 @@ export async function resolveWebSearchRuntimeConfig(): Promise<WebSearchRuntimeC
 		model: settings.model,
 		maxResults: settings.maxResults,
 		maxKeywords: settings.maxKeywords,
-		apiKey: config.apiKey,
-		baseUrl: config.baseUrl
+		apiKey: config?.apiKey,
+		baseUrl: keyless?.baseUrl ?? config?.baseUrl
 	};
 }
 

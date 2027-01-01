@@ -150,7 +150,9 @@ The runtime also supports user-defined providers using:
 
 Model discovery, local display-name and capability overrides, logical model exclusion/restoration, task-specific model routing, and per-session model binding are managed centrally. API keys are stored through keytar or the platform credential store under provider-scoped accounts; they are not written into ordinary configuration files or returned through RPC.
 
-Independent web-search adapters currently exist for Zhipu AI, Xiaomi MiMo, and DeepSeek. Web search is an explicit tool operation, is disabled until configured, and does not become available merely because a custom model is marked as search-capable.
+Web search is off by default. In Studio’s Search settings, choose a model from Zhipu AI, Xiaomi MiMo or DeepSeek with a configured API key, or select **Parallel / Web Search (no API key)** and enable search. A custom model’s search capability alone does not enable the tool.
+
+With Parallel selected, each `mcp_web_search` sends the search query to [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart) for free, rate-limited search. Keep sensitive information out of queries. The backend identifies itself as `daedalus-backend/<version>` for aggregate usage measurement. It sends no API key, chat history or installation ID. The result limit applies locally. Parallel provides search only. To stop using it, switch off search or select another provider.
 
 ## Agent Runs and Workflow
 

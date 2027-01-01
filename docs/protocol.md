@@ -23,6 +23,12 @@ Backend 默认只监听本机地址。Studio 由共享 runtime registry 获取�
 
 RPC 失败返回稳定的错误 code、脱敏 message 和必要的 retryable 标记。原始 shell 输出、Provider API Key、MCP Header、Cookie、密码和环境变量不能出现在 RPC 返回或日志中。
 
+## 联网搜索设置
+
+Studio 从 `webSearchSettings.get` 的 `models` 读取可选项。搜索默认关闭。在搜索设置中选择 Parallel（`provider: "parallel"`、`model: "web_search"`）并开启搜索后，`webSearchSettings.update` 会保存选择。此选项无需密钥，`configured` 为 `true`，`apiKeyMasked` 为 `null`，只有开启后 `available` 才为 `true`。
+
+`mcp_web_search` 仅向 Parallel MCP 发送搜索词，使用免费的限流服务，按本地结果上限返回来源。请勿在搜索词中包含敏感信息。User-Agent 包含后端名称和版本，用于汇总使用情况。此选项不提供 `mcp_web_fetch`。关闭搜索或改选其他服务即可停用。
+
 ## Studio 专用 capability
 
 以下能力只能向受信任 Studio connection 暴露：
